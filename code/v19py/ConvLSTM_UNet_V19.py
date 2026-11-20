@@ -360,7 +360,8 @@ class FireRiskGeneratorV18(tf.keras.utils.Sequence):
                 self.valid.append({
                     "seq_start": i, "y_file": y_next,
                     "y_activo": self.meses_activos.get(y_next, False),
-                    "fecha": last_dt, "anio": last_dt.year, "mes": last_dt.month,
+                    "fecha": last_dt, "anio": last_dt.year,
+                    "anio_y": next_dt.year, "mes": last_dt.month,
                 })
         self.indexes = np.arange(len(self.valid))
         self.pos_idx = np.array([i for i, v in enumerate(self.valid) if v["y_activo"]])
@@ -444,17 +445,23 @@ class FireRiskGeneratorV18(tf.keras.utils.Sequence):
         return X_aug, Y_aug, sc_aug, sn_aug
 
     def __getitem__(self, idx):
-        n_pos = max(1, int(self.batch_size * self.pos_ratio))
-        n_neg = self.batch_size - n_pos
-        pos_sample = (np.random.choice(self.pos_idx,
-                       size=min(n_pos, len(self.pos_idx)),
-                       replace=len(self.pos_idx) < n_pos)
-                      if len(self.pos_idx) > 0 else np.array([], dtype=int))
-        neg_sample = np.random.choice(self.neg_idx,
-                                      size=min(n_neg, len(self.neg_idx)),
-                                      replace=True)
-        batch_idx = np.concatenate([pos_sample, neg_sample])
-        np.random.shuffle(batch_idx)
+        if self.modo == "train":
+            n_pos = max(1, int(self.batch_size * self.pos_ratio))
+            n_neg = self.batch_size - n_pos
+            pos_sample = (np.random.choice(self.pos_idx,
+                           size=min(n_pos, len(self.pos_idx)),
+                           replace=len(self.pos_idx) < n_pos)
+                          if len(self.pos_idx) > 0 else np.array([], dtype=int))
+            neg_sample = (np.random.choice(self.neg_idx,
+                           size=min(n_neg, len(self.neg_idx)),
+                           replace=True)
+                          if len(self.neg_idx) > 0 else np.array([], dtype=int))
+            batch_idx = np.concatenate([pos_sample, neg_sample])
+            np.random.shuffle(batch_idx)
+        else:
+            start = idx * self.batch_size
+            end = min(start + self.batch_size, len(self.valid))
+            batch_idx = self.indexes[start:end]
 
         X_din_batch, X_sc_batch, X_sn_batch, Y_batch = [], [], [], []
         expected_shape = (self.seq_len, *self.target_shape, N_CANALES_DIN)
@@ -532,13 +539,13 @@ def make_gen(seqs, batch_size, shuffle, pos_ratio, modo):
     g.neg_idx    = np.array([i for i,v in enumerate(seqs) if not v["y_activo"]])
     return g
 
-# Split V18: +2022 en train
-ANIOS_TRAIN = {2020, 2021, 2022, 2023}
-train_seqs = sorted([v for v in _full.valid if v["anio"] in ANIOS_TRAIN],
+# Split V18: Train 2020+2021+2022 | Val 2023 | Test 2024
+ANIOS_TRAIN = {2020, 2021, 2022}
+train_seqs = sorted([v for v in _full.valid if v["anio_y"] in ANIOS_TRAIN],
                     key=lambda v: v["fecha"])
-val_seqs   = sorted([v for v in _full.valid if v["anio"] == 2023],
+val_seqs   = sorted([v for v in _full.valid if v["anio_y"] == 2023],
                     key=lambda v: v["fecha"])
-test_seqs  = sorted([v for v in _full.valid if v["anio"] == 2024],
+test_seqs  = sorted([v for v in _full.valid if v["anio_y"] == 2024],
                     key=lambda v: v["fecha"])
 
 print("\nSplit V18:")
